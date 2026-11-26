@@ -124,6 +124,24 @@ if [[ -n $HC_TERMINAL_ID && -o interactive && -z $CLAUDECODE ]]; then
     local -a rec=("${(@f)$(<$f)}")
     [[ -n ${rec[1]} ]] || return
     [[ -d ${rec[2]} ]] && cd -- "${rec[2]}"
+    # Stagger: after a reboot every tab resumes at once; give each tab its own start slot,
+    # HERDR_CLAUDE_RESUME_GAP seconds after the previous one. Ctrl-C while waiting skips the resume.
+    local gap=${HERDR_CLAUDE_RESUME_GAP:-4} slots=~/.local/state/herdr-claude/.resume-slot
+    local -i now start delay=0
+    zmodload -F zsh/datetime p:EPOCHSECONDS
+    {
+      flock -w 10 9 && {
+        now=$EPOCHSECONDS
+        start=0; [[ -s $slots ]] && start=$(<$slots)
+        (( start < now )) && start=$now
+        print -r -- $(( start + gap )) >| $slots
+        delay=$(( start - now ))
+      }
+    } 9>>$slots.lock
+    if (( delay > 0 )); then
+      print -P "%F{8}herdr: resuming Claude session ${rec[1]} in ${delay}s (Ctrl-C to skip)%f"
+      sleep $delay || return
+    fi
     print -P "%F{8}herdr: resuming Claude session ${rec[1]}%f"
     claude "${HERDR_CLAUDE_ARGS[@]}" --resume "${rec[1]}"
   }

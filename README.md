@@ -23,7 +23,7 @@ It also avoids two bugs that the herdr TUI's built-in resume had: resuming the s
 Each herdr tab keeps the same address (`HC_TERMINAL_ID`, e.g. `t7`) after a restart. This setup uses that:
 
 1. A Claude Code `SessionStart` hook writes the tab's current session id and folder to `~/.local/state/herdr-claude/<tab>`. It runs on start, `/resume` and `/clear`, so the file follows the session you are actually in. It ignores a `claude` started by another `claude` (e.g. `claude -p` from a tool call).
-2. A zsh snippet runs when the tab's shell shows its first prompt. If the tab has a saved session, it changes to that folder and runs `claude --resume <id>`.
+2. A zsh snippet runs when the tab's shell shows its first prompt. If the tab has a saved session, it changes to that folder and runs `claude --resume <id>`. After a reboot every tab starts at once, so the tabs take turns: each gets its own start slot, a few seconds after the previous one (see [Stagger](#stagger)).
 3. A small `claude` wrapper deletes the tab's file when you exit Claude yourself, so sessions you closed on purpose don't come back. A restart kills Claude without running that cleanup, so the file stays and the session resumes.
 
 ## Requirements
@@ -53,12 +53,24 @@ The installer can be re-run safely and backs up every file it changes (`*.bak-he
 
 Tabs that are already open start being recorded the next time Claude starts in them, or when you run `/clear` or `/resume`.
 
+## Stagger
+
+Starting a dozen Claude sessions in the same second slows the machine down and can hit rate limits, so each tab waits for its turn. The first tab resumes at once, the next one 4 seconds later, and so on. A waiting tab prints:
+
+```
+herdr: resuming Claude session <id> in 8s (Ctrl-C to skip)
+```
+
+Press Ctrl-C while it waits to skip the resume and get a plain shell. The tab's session file stays, so it resumes again after the next restart unless you start and exit `claude` in that tab.
+
+Set the gap with `HERDR_CLAUDE_RESUME_GAP` (seconds, default `4`; `0` turns the stagger off) in `~/.zshrc`. The tabs share the next free slot through `~/.local/state/herdr-claude/.resume-slot`, locked with `flock`.
+
 ## Test
 
 1. Open Claude in a few herdr tabs and send a message in each.
 2. Run `ls ~/.local/state/herdr-claude/`: you should see one file per tab.
 3. Run `wsl --shutdown` in PowerShell, or reboot, then open herdr-app.
-4. Each tab prints `herdr: resuming Claude session <id>` and reopens its conversation.
+4. Each tab prints `herdr: resuming Claude session <id>` and reopens its conversation, one tab every few seconds.
 
 If a tab doesn't resume, check that `echo $HC_TERMINAL_ID` in that tab matches a file in `~/.local/state/herdr-claude/`, then run `_herdr_claude_resume` by hand to see the error.
 
